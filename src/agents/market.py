@@ -25,6 +25,7 @@ class MarketContext:
     country: Country
     target_markets: List[MarketRegion]
     analysis_years: int = 10
+    production_year: int = 2026
 
 
 class MarketAgent(BaseAgent):
@@ -131,6 +132,7 @@ class MarketAgent(BaseAgent):
         self.market_context = MarketContext(
             crop=CropType(context.get("crop", "wheat")),
             country=Country(context.get("country", "india")),
+            production_year=context.get("production_year", 2026),
             target_markets=[MarketRegion(m) for m in context.get("target_markets", ["domestic", "export_asia"])],
             analysis_years=context.get("analysis_years", 10)
         )
@@ -157,6 +159,7 @@ class MarketAgent(BaseAgent):
             "price_history_points": len(self.price_history),
             "seasonal_pattern": self.seasonal_patterns,
             "price_forecast": forecast,
+            "price_source": self.price_history[-1].source if self.price_history else "No price history",
             "market_analysis": market_analysis,
             "optimal_sell_windows": optimal_windows,
             "reasoning": self._generate_reasoning(forecast, market_analysis, optimal_windows)
@@ -171,8 +174,8 @@ class MarketAgent(BaseAgent):
         country_code = self._get_country_code(self.market_context.country)
         
         # Get recent years
-        current_year = 2024
-        years = list(range(current_year - self.market_context.analysis_years, current_year + 1))
+        target_year = self.market_context.production_year
+        years = list(range(target_year - self.market_context.analysis_years, target_year))
         
         # Try to load USD/tonne price data first
         df = self.data_loader.get_price_data(
@@ -222,7 +225,7 @@ class MarketAgent(BaseAgent):
                         year=year,
                         month=None,
                         price_usd_per_tonne=estimated_price,
-                        source="FAOSTAT Price Index (estimated from MSP base)"
+                        source="FAOSTAT Price Index (scaled to a modeled reference price)"
                     ))
             else:
                 logger.warning(f"No price data (USD or index) for {self.market_context.crop.value} in {self.market_context.country.value}")
@@ -237,6 +240,11 @@ class MarketAgent(BaseAgent):
             )
             self.price_index_history = df_index.set_index('Year')['Value'].to_dict() if not df_index.empty else {}
 
+        self.price_history = sorted(
+            (point for point in self.price_history if point.year in years
+             and np.isfinite(point.price_usd_per_tonne) and point.price_usd_per_tonne > 0),
+            key=lambda point: point.year,
+        )
         # FAOSTAT producer prices can sit far above what Indian farmers actually
         # receive. Rebase the series to the official MSP level while preserving
         # its year-on-year trend, so forecasts stay realistic for India.
@@ -395,8 +403,11 @@ class MarketAgent(BaseAgent):
         years = [p.year for p in self.price_history]
         prices = [p.price_usd_per_tonne for p in self.price_history]
         
+        current_year = self.market_context.production_year
+        from .models import get_harvest_calendar
+        first_month = get_harvest_calendar(self.market_context.crop, self.market_context.country).harvest_start_month
         # Simple linear trend + seasonal adjustment
-        if len(prices) < 3:
+        if len(set(years)) < 3:
             # Not enough data, use last price with seasonal
             base_price = prices[-1] if prices else 200.0
             trend = 0.0
@@ -404,15 +415,15 @@ class MarketAgent(BaseAgent):
             # Fit trend
             slope, intercept, r_value, p_value, std_err = stats.linregress(years, prices)
             trend = slope
-            base_price = slope * (max(years) + 1) + intercept
+            base_price = slope * current_year + intercept
         
         # Generate monthly forecast
         forecast = []
-        current_year = max(years) if years else 2024
         
         for i in range(horizon_months):
-            month = (i % 12) + 1
-            year = current_year + (i // 12)
+            offset = i + first_month - 1
+            month = offset % 12 + 1
+            year = current_year + offset // 12
             
             # Base price with trend
             trend_price = base_price + trend * (year - current_year + (month / 12))
@@ -421,9 +432,8 @@ class MarketAgent(BaseAgent):
             seasonal_mult = self.seasonal_patterns.get(month, 1.0)
             forecast_price = trend_price * seasonal_mult
             
-            # Apply MSP floor during procurement months for India (government guarantees minimum MSP)
+            # Apply the configured MSP reference in the modeled procurement window
             if msp_price is not None and month in msp_months:
-                # During MSP procurement, government guarantees minimum MSP price
                 forecast_price = max(forecast_price, msp_price)
             
             # Add confidence interval (wider for further months)

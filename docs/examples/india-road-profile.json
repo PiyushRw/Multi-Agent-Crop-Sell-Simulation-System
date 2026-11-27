@@ -1,0 +1,8 @@
+{
+  "country": "india",
+  "label": "Ludhiana to Delhi city-center example",
+  "distance_km": 334.2845,
+  "driving_seconds": 14637.7,
+  "source": "OSRM / OpenStreetMap car route",
+  "fetched_at": "2026-11-27T19:07:19.370122+00:00"
+}

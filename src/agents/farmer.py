@@ -5,6 +5,7 @@ Farmer Agent - Decides production planning, harvest timing, and volume estimates
 from typing import Dict, Any, List, Optional
 from dataclasses import dataclass, field
 import numpy as np
+import pandas as pd
 import logging
 
 from .base import BaseAgent
@@ -189,9 +190,14 @@ class FarmerAgent(BaseAgent):
         )
         
         if not df.empty:
-            # Extract yields
-            yield_data = df[df['Element Code'] == 5412]
-            self.farmer_context.historical_yields = yield_data['Value'].tolist()
+            # Normalize FAOSTAT yields before averaging; never use the target year's outcome.
+            yield_data = df[df['Element Code'].eq(5412) & df['Year'].isin(years)].copy()
+            unit_factors = {'kg/ha': 1.0, 'hg/ha': 0.1, '100 g/ha': 0.1, 't/ha': 1000.0}
+            factors = yield_data['Unit'].astype(str).str.strip().str.lower().map(unit_factors)
+            values = pd.to_numeric(yield_data['Value'], errors='coerce') * factors
+            yield_data['kg_per_ha'] = values.where(np.isfinite(values) & values.gt(0))
+            by_year = yield_data.groupby('Year', sort=True)['kg_per_ha'].mean().dropna()
+            self.farmer_context.historical_yields = by_year.tolist()
             
             # Extract production
             prod_data = df[df['Element Code'].isin([5510, 5513])]
@@ -243,9 +249,7 @@ class FarmerAgent(BaseAgent):
         
         calendar = get_harvest_calendar(self.farmer_context.crop, self.farmer_context.country)
         
-        # Farmer prefers to sell around harvest (cash flow) but can store
         harvest_peak = calendar.harvest_peak_months
-        harvest_end = calendar.harvest_end_month
         
         # Storage capacity based on crop type
         storage_months = {
@@ -256,34 +260,16 @@ class FarmerAgent(BaseAgent):
             CropType.BARLEY: 12,
         }.get(self.farmer_context.crop, 6)
         
-        # Handle year wrap-around for harvest_end < harvest_peak[0]
-        # (e.g., harvest ends in January but peaks in Nov/Dec)
-        if harvest_end < harvest_peak[0]:
-            # Harvest spans year boundary - preferred months are peak through end of year + start of next year
-            preferred = list(range(harvest_peak[0], 13)) + list(range(1, harvest_end + 1))
-        else:
-            # Normal case: harvest peak through harvest end + storage
-            preferred = list(range(harvest_peak[0], min(12, harvest_end + storage_months) + 1))
-        
-        # Apply storage capacity limit
-        if len(preferred) > storage_months + len(harvest_peak):
-            preferred = preferred[:storage_months + len(harvest_peak)]
-        
-        # Avoid months: planting season and just before harvest (old crop depletion)
-        avoid = calendar.planting_months + [m for m in range(1, harvest_peak[0])]
-        
-        # Format preferred months for display
-        if preferred:
-            pref_str = f"{preferred[0]}-{preferred[-1]}" if len(preferred) > 1 else str(preferred[0])
-        else:
-            pref_str = "N/A"
+        months = [(calendar.harvest_start_month - 1 + offset) % 12 + 1 for offset in range(12)]
+        preferred = [m for m in months if calendar.storage_months(m) <= storage_months]
+        avoid = [m for m in months if m not in preferred]
         
         return {
             "preferred_months": preferred,
             "avoid_months": list(set(avoid)),
             "storage_capacity_months": storage_months,
-            "reasoning": f"Harvest peaks in months {harvest_peak}. Can store for {storage_months} months. "
-                         f"Prefer selling {pref_str}. Avoid {avoid} (planting/pre-harvest)."
+            "reasoning": f"Harvest peaks: {harvest_peak or 'not specified'}. Can store for {storage_months} months. "
+                         f"Feasible months: {preferred}. Over capacity: {avoid}."
         }
 
     def _assess_production_risks(self) -> Dict[str, Any]:
@@ -324,30 +310,10 @@ class FarmerAgent(BaseAgent):
         price = proposal.get("price_usd_per_tonne", 0)
         volume = proposal.get("volume_tonnes", 0)
         
-        # Check if month aligns with harvest (handle year-wrap)
         calendar = get_harvest_calendar(self.farmer_context.crop, self.farmer_context.country)
-        if calendar.harvest_end_month >= calendar.harvest_start_month:
-            in_harvest_window = calendar.harvest_start_month <= sell_month <= calendar.harvest_end_month
-        else:
-            # Year-wrap: e.g., start=11, end=1 means Nov-Jan
-            in_harvest_window = sell_month >= calendar.harvest_start_month or sell_month <= calendar.harvest_end_month
-        in_harvest_window = in_harvest_window or sell_month in calendar.harvest_peak_months
-        
-        # Check storage implications (handle year-wrap)
+        storage_needed = calendar.storage_months(sell_month)
+        in_harvest_window = storage_needed == 0
         prefs = self._get_sell_timing_preferences()
-        storage_needed = 0
-        harvest_end = calendar.harvest_end_month
-        if harvest_end >= calendar.harvest_start_month:
-            # Normal case: no year-wrap
-            if sell_month > harvest_end:
-                storage_needed = sell_month - harvest_end
-        else:
-            # Year-wrap: harvest ends in Jan/Feb
-            if sell_month > harvest_end and sell_month < calendar.harvest_start_month:
-                storage_needed = sell_month - harvest_end
-        
-        if storage_needed > prefs["storage_capacity_months"]:
-            storage_needed = prefs["storage_capacity_months"] + 1  # Exceeds capacity
         
         # Score the proposal
         score = 0.5  # Base
@@ -381,7 +347,7 @@ class FarmerAgent(BaseAgent):
         counter_terms = None
         if score < 0.6 and storage_needed > prefs["storage_capacity_months"]:
             counter_terms = {
-                "suggested_month": calendar.harvest_peak_months[0],
+                "suggested_month": next(iter(calendar.harvest_peak_months), calendar.harvest_start_month),
                 "reason": "Exceeds storage capacity, prefer harvest-time sale"
             }
         
@@ -398,9 +364,8 @@ class FarmerAgent(BaseAgent):
         parts = [
             f"Farmer projects {prod_estimate['volume']:,.0f} tonnes of {self.farmer_context.crop.value} "
             f"from {prod_estimate['area']:,.0f} ha at {prod_estimate['yield']:,.0f} kg/ha "
-            f"(confidence: {prod_estimate['confidence']:.0%}).",
-            f"Harvest peaks in months {timing_prefs['preferred_months'][0]}-{timing_prefs['preferred_months'][-1]}. "
-            f"Can store for {timing_prefs['storage_capacity_months']} months.",
+            f"(yield stability score: {prod_estimate['confidence']:.2f}/1).",
+            timing_prefs['reasoning'],
             f"Production risk: {risks['level']}. Key concerns: {'; '.join(risks['factors'][:2])}."
         ]
         return " ".join(parts)

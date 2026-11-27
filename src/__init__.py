@@ -22,7 +22,21 @@ from .agents.logistics import LogisticsAgent, LogisticsContext
 
 from .data.faostat_loader import FAOSTATLoader, load_faostat, CROP_CODES, COUNTRY_CODES
 
-from .simulation.orchestrator import CropSellSimulation, SimulationConfig, run_simulation
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .simulation.orchestrator import CropSellSimulation, SimulationConfig, run_simulation
+
+
+def __getattr__(name: str):
+    # Keep `from src import run_simulation` compatible without pulling the
+    # orchestrator into unrelated submodule imports during startup.
+    if name in {"CropSellSimulation", "SimulationConfig", "run_simulation"}:
+        from .simulation import orchestrator
+        value = getattr(orchestrator, name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __version__ = "1.0.0"
 __author__ = "Piyush Rawat"

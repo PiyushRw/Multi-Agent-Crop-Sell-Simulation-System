@@ -1,0 +1,269 @@
+{
+  "fold_count": 8,
+  "skipped_folds": 1,
+  "models": {
+    "last_price": {
+      "mae_inr_per_tonne": 49.107142857142854,
+      "rmse_inr_per_tonne": 156.69579263200217,
+      "gross_policy_lift_per_tonne_inr": 0.0,
+      "net_policy_lift_per_tonne_inr": 0.0,
+      "worst_net_lift_per_tonne_inr": 0.0
+    },
+    "weekly_naive": {
+      "mae_inr_per_tonne": 84.82142857142857,
+      "rmse_inr_per_tonne": 205.9386177619785,
+      "gross_policy_lift_per_tonne_inr": -2.5,
+      "net_policy_lift_per_tonne_inr": -2.5,
+      "worst_net_lift_per_tonne_inr": -20.0
+    },
+    "sarima": {
+      "mae_inr_per_tonne": 51.484916439160024,
+      "rmse_inr_per_tonne": 154.55022162919107,
+      "gross_policy_lift_per_tonne_inr": 0.0,
+      "net_policy_lift_per_tonne_inr": 0.0,
+      "worst_net_lift_per_tonne_inr": 0.0
+    },
+    "xgboost": {
+      "mae_inr_per_tonne": 81.49968610491071,
+      "rmse_inr_per_tonne": 191.58776190047527,
+      "gross_policy_lift_per_tonne_inr": 40.0,
+      "net_policy_lift_per_tonne_inr": 0.0,
+      "worst_net_lift_per_tonne_inr": 0.0
+    }
+  },
+  "holdouts": [
+    {
+      "holdout_starts": "2023-10-04",
+      "holdout_ends": "2023-10-17",
+      "immediate_sale_net_inr_per_tonne": 27500.0,
+      "models": {
+        "last_price": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "weekly_naive": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "sarima": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "xgboost": {
+          "gross_sale_day_offset": 1,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        }
+      }
+    },
+    {
+      "holdout_starts": "2023-10-18",
+      "holdout_ends": "2023-10-31",
+      "immediate_sale_net_inr_per_tonne": 27500.0,
+      "models": {
+        "last_price": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "weekly_naive": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "sarima": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "xgboost": {
+          "gross_sale_day_offset": 1,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        }
+      }
+    },
+    {
+      "holdout_starts": "2023-11-01",
+      "holdout_ends": "2023-11-14",
+      "immediate_sale_net_inr_per_tonne": 27500.0,
+      "models": {
+        "last_price": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "weekly_naive": {
+          "gross_sale_day_offset": 1,
+          "net_sale_day_offset": 1,
+          "net_policy_outcome_inr_per_tonne": 27480.0
+        },
+        "sarima": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "xgboost": {
+          "gross_sale_day_offset": 2,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        }
+      }
+    },
+    {
+      "holdout_starts": "2023-11-15",
+      "holdout_ends": "2023-11-28",
+      "immediate_sale_net_inr_per_tonne": 27500.0,
+      "models": {
+        "last_price": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "weekly_naive": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "sarima": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "xgboost": {
+          "gross_sale_day_offset": 1,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        }
+      }
+    },
+    {
+      "holdout_starts": "2023-11-29",
+      "holdout_ends": "2023-12-12",
+      "immediate_sale_net_inr_per_tonne": 27500.0,
+      "models": {
+        "last_price": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "weekly_naive": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "sarima": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "xgboost": {
+          "gross_sale_day_offset": 1,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        }
+      }
+    },
+    {
+      "holdout_starts": "2023-12-27",
+      "holdout_ends": "2024-01-09",
+      "immediate_sale_net_inr_per_tonne": 27500.0,
+      "models": {
+        "last_price": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "weekly_naive": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "sarima": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "xgboost": {
+          "gross_sale_day_offset": 1,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        }
+      }
+    },
+    {
+      "holdout_starts": "2024-01-10",
+      "holdout_ends": "2024-01-23",
+      "immediate_sale_net_inr_per_tonne": 27500.0,
+      "models": {
+        "last_price": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "weekly_naive": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "sarima": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "xgboost": {
+          "gross_sale_day_offset": 1,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        }
+      }
+    },
+    {
+      "holdout_starts": "2024-01-24",
+      "holdout_ends": "2024-02-06",
+      "immediate_sale_net_inr_per_tonne": 27500.0,
+      "models": {
+        "last_price": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "weekly_naive": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "sarima": {
+          "gross_sale_day_offset": 0,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        },
+        "xgboost": {
+          "gross_sale_day_offset": 1,
+          "net_sale_day_offset": 0,
+          "net_policy_outcome_inr_per_tonne": 27500.0
+        }
+      }
+    }
+  ],
+  "assumptions": {
+    "freight_inr_per_tonne": 500,
+    "holding_inr_per_tonne_per_day": 20,
+    "horizon_days": 14,
+    "minimum_training_days": 120
+  },
+  "observations": {
+    "state": "West Bengal",
+    "market": "Bishnupur(Bankura)",
+    "crop": "Wheat",
+    "variety": "Sonalika",
+    "grade": "FAQ",
+    "first_day": "2023-06-06",
+    "last_day": "2024-02-06",
+    "observed_days": 244,
+    "source_sha256": "c4ebaff7a6868f8e5ebe36e4796d444880c4a0e8d4dd181edebac59980a99abb"
+  }
+}

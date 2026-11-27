@@ -100,6 +100,11 @@ class HarvestCalendar:
     harvest_peak_months: List[int] = field(default_factory=list)
     harvest_end_month: int = 12
 
+    def storage_months(self, sell_month: int) -> int:
+        if (sell_month - self.harvest_start_month) % 12 <= (self.harvest_end_month - self.harvest_start_month) % 12:
+            return 0
+        return (sell_month - self.harvest_end_month) % 12
+
 
 @dataclass
 class LogisticsCost:
@@ -187,6 +192,19 @@ class SellRecommendation:
     # Price forecast (for UI)
     price_forecast: List[Dict[str, Any]] = field(default_factory=list)
     optimal_windows: List[Dict[str, Any]] = field(default_factory=list)
+    consensus_reached: bool = False
+    selected_plan_status: str = "not_evaluated"
+    rejected_candidates: List[Dict[str, Any]] = field(default_factory=list)
+    price_basis: str = ""
+    recommended_sell_year: Optional[int] = None
+    production_cost_usd: Optional[float] = None
+    net_after_production_usd: Optional[float] = None
+    net_after_production_inr: Optional[float] = None
+    workflow_trace: List[str] = field(default_factory=list)
+    price_risk: Dict[str, Any] = field(default_factory=dict)
+    route_basis: str = "Modeled distance matrix"
+    split_requested: bool = False
+    split_plan: Optional[Dict[str, Any]] = None
 
 
 @dataclass

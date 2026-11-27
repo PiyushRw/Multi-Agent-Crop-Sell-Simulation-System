@@ -34,5 +34,15 @@ Thumbs.db
 # Logs
 *.log
 
-# Generated outputs
+# Local credentials (already-tracked files require a separate index change)
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Generated outputs and local evidence stores
 demo_results.json
+outputs/
+data/*.sqlite*
+*evidence*.sqlite*
+.env

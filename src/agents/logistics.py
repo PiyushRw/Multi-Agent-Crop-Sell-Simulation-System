@@ -258,10 +258,10 @@ class LogisticsAgent(BaseAgent):
         
         # Calculate costs for each target market
         market_costs = {}
-        for market in MarketRegion:
-            cost = self._calculate_full_logistics_cost(market.value, self.logistics_context.volume_tonnes)
+        for market in dict.fromkeys(context.get('target_markets', [m.value for m in MarketRegion])):
+            cost = self._calculate_full_logistics_cost(market, self.logistics_context.volume_tonnes, 0)
             if cost:
-                market_costs[market.value] = cost
+                market_costs[market] = cost
         
         # Find optimal logistics option
         optimal = self._find_optimal_logistics(market_costs)
@@ -281,10 +281,13 @@ class LogisticsAgent(BaseAgent):
         market = MarketRegion(destination)
         origin = self.logistics_context.origin_country
         
-        distance = self.DISTANCES.get((origin, market), 10000)
+        route = getattr(self, "road_route", None) if market == MarketRegion.DOMESTIC else None
+        distance = route.distance_km if route else self.DISTANCES.get((origin, market))
+        if distance is None or not np.isfinite(volume_tonnes) or volume_tonnes <= 0:
+            return []
         
         options = []
-        for mode in TransportMode:
+        for mode in ([TransportMode.TRUCK] if route else TransportMode):
             cost = self._calculate_transport_cost(mode, distance, volume_tonnes)
             transit = self._estimate_transit_time(mode, distance)
             
@@ -352,19 +355,16 @@ class LogisticsAgent(BaseAgent):
         market = MarketRegion(destination)
         origin = self.logistics_context.origin_country
         
-        distance = self.DISTANCES.get((origin, market))
-        if distance is None:
-            return None
-        
         # Determine best transport mode
         options = self._get_transport_options(destination, volume_tonnes)
         suitable = [o for o in options if o["suitable"]]
         if not suitable:
-            suitable = options
+            return None
         
         # Choose lowest cost suitable option
         best = min(suitable, key=lambda x: x["transport_cost_usd_per_tonne"])
         mode = TransportMode(best["mode"])
+        distance = best["distance_km"]
         
         transport_cost = best["transport_cost_usd_per_tonne"]
         transit_time = best["transit_time_days"]
@@ -438,24 +438,18 @@ class LogisticsAgent(BaseAgent):
         scored.sort(key=lambda x: x["combined_score"], reverse=True)
         return scored[0] if scored else {}
 
-    def _evaluate_logistics_proposal(self, proposal: Dict[str, Any]) -> Dict[str, Any]:
+    def _evaluate_logistics_proposal(self, proposal: Dict[str, Any], cost: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Evaluate a sell proposal from logistics perspective."""
         destination = proposal.get("market", "domestic")
         sell_month = proposal.get("sell_month", 1)
         volume = proposal.get("volume_tonnes", self.logistics_context.volume_tonnes if self.logistics_context else 1000)
         
-        # Calculate storage months needed
-        harvest_calendar = get_harvest_calendar(
-            self.logistics_context.crop if self.logistics_context else CropType.WHEAT,
-            self.logistics_context.origin_country if self.logistics_context else Country.USA
-        )
-        harvest_end = harvest_calendar.harvest_end_month
-        
-        storage_months = max(0, sell_month - harvest_end)
+        calendar = get_harvest_calendar(self.logistics_context.crop, self.logistics_context.origin_country)
+        storage_months = calendar.storage_months(sell_month)
         if storage_months > self.logistics_context.storage_capacity_months:
-            storage_months = self.logistics_context.storage_capacity_months + 1
-        
-        cost = self._calculate_full_logistics_cost(destination, volume, storage_months)
+            return {"score": 0.0, "reasoning": "Storage duration exceeds capacity", "cost": None}
+        if cost is None:
+            cost = self._calculate_full_logistics_cost(destination, volume, storage_months)
         
         if not cost:
             return {"score": 0.0, "reasoning": "No logistics route available", "cost": None}
