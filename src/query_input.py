@@ -11,7 +11,13 @@ COUNTRY_ALIASES = {'india': ('भारत', 'bharat', 'punjab', 'haryana', 'mad
                    'usa': ('america', 'united states'), 'china': ('चीन',), 'brazil': ('ब्राजील',),
                    'argentina': ('अर्जेंटीना',)}
 RISK = ('low', 'moderate', 'high')
-UNMODELED = re.compile(r'बीघा|\bbighas?\b|\b(?:half|partial(?:ly)?|split|loan|repay|cash.flow|deadline)\b|\b(?:sell|need)\b[^.!?]*\b(?:before|by)\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b|\b(?:store|storage|hold)\b[^.!?]*\b\w+\s+months?\b', re.I)
+UNMODELED = re.compile(r'बीघा|\bbighas?\b|\b(?:half|partial(?:ly)?|split|loan|repay|cash.flow|deadline)\b|\b(?:store|storage|hold)\b[^.!?]*\b\w+\s+months?\b', re.I)
+
+DEADLINE = re.compile(
+    r"\b(?:by|before|no later than|on or before|not after|until)\s+"
+    r"(?:(?:the\s+)?(?:end|start|beginning|middle)\s+of\s+)?"
+    r"(?:\d|next\b|this\b|tomorrow\b|today\b|"
+    r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)\w*\b)", re.I)
 
 
 def indian_locality(query: str) -> str | None:
@@ -62,9 +68,9 @@ def parse_query(query: str, base: dict, complete: Callable[[str], str] | None = 
         if re.search(r'\b(?:' + aliases + r')\b', text):
             explicit['risk_tolerance'] = risk
             break
-    _validate(explicit)
-    if UNMODELED.search(query):
+    if UNMODELED.search(query) or DEADLINE.search(query):
         return {**base, **explicit}, 'Those storage, deadline, cash-flow, split-sale or local-area constraints are not modeled. Rephrase without them to run an unconstrained plan.'
+    _validate(explicit)
     extracted = {}
     if complete is not None:
         try:

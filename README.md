@@ -29,7 +29,7 @@ Before running a real scenario, put the English normalized bulk ZIP archives fro
 3. For a two-tranche comparison, open **Scenario → Advanced → Compare split sale** and enter a cash target and deadline month. Use **Farm profile** to save or load scenario inputs as JSON.
 4. For an India result, **Current evidence and fact-check → Check current sources** fetches dated context. It does not change the recommendation.
 
-The sidebar form is a separate draft. Chat can update the active recommendation without populating the form; **Run scenario** submits the form, not the last chat inputs. `Domestic` means within the source country, not a named state or mandi. For example, a Kerala prompt uses India-level data; currently the app cannot rank Kerala → Karnataka versus Kerala → Tamil Nadu. The evidence panel uses Ludhiana as a fixed reference, not the farm location, and does not verify a forecast. An absent market quote or out-of-scope policy check is not evidence of a zero price or no MSP.
+The scenario controls are a separate draft. Chat can update the active recommendation without populating the controls; **Run scenario** uses the visible inputs. See the [portfolio handoff](docs/portfolio-upgrade.md) for procurement eligibility, deadline limits and offline tests. `Domestic` means within the source country, not a named state or mandi. For example, a Kerala prompt uses India-level data; currently the app cannot rank Kerala → Karnataka versus Kerala → Tamil Nadu. The evidence panel uses Ludhiana as a fixed reference, not the farm location, and does not verify a forecast. An absent market quote or out-of-scope policy check is not evidence of a zero price or no MSP.
 
 ## Optional server settings
 

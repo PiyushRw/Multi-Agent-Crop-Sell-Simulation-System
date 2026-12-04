@@ -213,7 +213,6 @@ class MarketAgent(BaseAgent):
                 self.price_index_history = df_index.set_index('Year')['Value'].to_dict()
                 
                 # Estimate prices from price index using a base price
-                # For India, use MSP as reference
                 base_price_usd = self._get_base_price_for_country(crop_code, country_code)
                 
                 for _, row in df_index.iterrows():
@@ -245,43 +244,10 @@ class MarketAgent(BaseAgent):
              and np.isfinite(point.price_usd_per_tonne) and point.price_usd_per_tonne > 0),
             key=lambda point: point.year,
         )
-        # FAOSTAT producer prices can sit far above what Indian farmers actually
-        # receive. Rebase the series to the official MSP level while preserving
-        # its year-on-year trend, so forecasts stay realistic for India.
-        if country_code == 100 and self.price_history:
-            from .models import INDIA_MSP_2026_27, CROP_CODE_TO_CROP, USD_TO_INR
-            crop = CROP_CODE_TO_CROP.get(crop_code)
-            if crop in INDIA_MSP_2026_27:
-                msp_usd = INDIA_MSP_2026_27[crop] * 10 / USD_TO_INR  # ₹/q -> ₹/t -> USD/t
-                recent = [p.price_usd_per_tonne for p in self.price_history[-5:]
-                          if p.price_usd_per_tonne > 0]
-                if recent:
-                    scale = msp_usd / (sum(recent) / len(recent))
-                    self.price_history = [
-                        PricePoint(year=p.year, month=p.month,
-                                   price_usd_per_tonne=p.price_usd_per_tonne * scale,
-                                   price_lcu_per_tonne=p.price_lcu_per_tonne,
-                                   price_index=p.price_index,
-                                   source=p.source + " (rebased to MSP)")
-                        for p in self.price_history
-                    ]
-
         logger.info(f"Loaded {len(self.price_history)} price points for {self.market_context.crop.value} in {self.market_context.country.value}")
 
     def _get_base_price_for_country(self, crop_code: int, country_code: int) -> float:
-        """Get base price (USD/tonne) for a crop/country combination.
-        
-        Uses MSP for India, otherwise uses a default reference price.
-        """
-        # India MSP (official 2026-27) converted ₹/quintal -> USD/tonne
-        if country_code == 100:  # India
-            from .models import INDIA_MSP_2026_27, CROP_CODE_TO_CROP, USD_TO_INR
-            crop = CROP_CODE_TO_CROP.get(crop_code)
-            if crop in INDIA_MSP_2026_27:
-                return INDIA_MSP_2026_27[crop] * 10 / USD_TO_INR
-            return 250.0
-        
-        # Default reference prices for other countries
+        """Uncalibrated crop reference for the price-index fallback (USD/t)."""
         default_prices = {
             15: 250.0,   # Wheat
             27: 350.0,   # Rice
@@ -292,39 +258,14 @@ class MarketAgent(BaseAgent):
 
     def _analyze_seasonal_patterns(self):
         """Analyze seasonal price patterns using harvest calendar and price data."""
-        # Since FAOSTAT prices are annual, we infer seasonal patterns from:
-        # 1. Harvest timing (prices typically drop at harvest for non-MSP countries)
-        # 2. Global production cycles (opposite hemisphere)
-        # 3. Historical price index volatility
-        # 4. For India: MSP procurement provides price SUPPORT at harvest
-        
-        from .models import get_harvest_calendar, Country
+        from .models import get_harvest_calendar
         calendar = get_harvest_calendar(self.market_context.crop, self.market_context.country)
         
         harvest_peak = calendar.harvest_peak_months
         harvest_start = calendar.harvest_start_month
         harvest_end = calendar.harvest_end_month
-        is_india = self.market_context.country == Country.INDIA
-        
-        # MSP procurement months for India (when government buys at MSP, supporting prices)
-        msp_procurement_months = {
-            15: [4, 5, 6],    # Wheat (Rabi): Apr-Jun
-            27: [10, 11, 12], # Rice (Kharif): Oct-Dec
-            56: [10, 11, 12], # Maize (Kharif): Oct-Dec
-            236: [10, 11, 12], # Soybeans (Kharif): Oct-Dec
-        }
-        
-        crop_code = self._get_crop_code(self.market_context.crop)
-        msp_months = msp_procurement_months.get(crop_code, []) if is_india else []
-        
-        # Build seasonal pattern:
-        # For India: MSP procurement months = STRONG prices (government buys at MSP)
-        # For India harvest peak (if not MSP month): prices drop due to glut
-        # For non-India: harvest = low prices, off-season = high prices
         pattern = {}
         for month in range(1, 13):
-            is_msp_month = month in msp_months
-            is_harvest_peak = month in harvest_peak
             is_harvest_period = False
             if harvest_end >= harvest_start:
                 is_harvest_period = harvest_start <= month <= harvest_end
@@ -332,30 +273,15 @@ class MarketAgent(BaseAgent):
                 # Year-wrap: e.g., start=10, end=1 means Oct-Jan
                 is_harvest_period = month >= harvest_start or month <= harvest_end
             
-            if is_india:
-                if is_msp_month:
-                    # MSP procurement month: government buys at MSP, STRONG prices
-                    pattern[month] = 1.08  # Strong price support
-                elif is_harvest_peak:
-                    # Harvest peak but no MSP procurement: normal glut, prices drop
-                    pattern[month] = 0.90
-                elif is_harvest_period:
-                    # Harvest period: prices slightly lower
-                    pattern[month] = 0.95
-                else:
-                    # Off-season: higher prices due to storage costs and scarcity
-                    pattern[month] = 1.05
+            if month in harvest_peak:
+                pattern[month] = 0.90
+            elif is_harvest_period:
+                pattern[month] = 0.95
+            elif month in ((harvest_start - 2) % 12 + 1, harvest_end % 12 + 1):
+                pattern[month] = 1.0
             else:
-                # Non-India: standard pattern
-                if month in harvest_peak:
-                    pattern[month] = 0.90
-                elif harvest_start <= month <= harvest_end:
-                    pattern[month] = 0.95
-                elif month in [(harvest_start - 1) % 12 or 12, (harvest_end + 1) % 12 or 12]:
-                    pattern[month] = 1.0
-                else:
-                    pattern[month] = 1.05
-        
+                pattern[month] = 1.05
+
         # Adjust based on price index volatility if available
         idx_history = self.state.context.get('price_index_history', {})
         if idx_history:
@@ -375,29 +301,6 @@ class MarketAgent(BaseAgent):
         """Forecast prices for the next horizon_months."""
         if not self.price_history:
             return []
-        
-        from .models import Country
-        is_india = self.market_context.country == Country.INDIA
-        
-        # MSP prices for India (USD/tonne) from the shared official table
-        msp_prices = {}
-        if is_india:
-            from .models import INDIA_MSP_2026_27, CROP_CODE_TO_CROP, USD_TO_INR
-            for code, crop in CROP_CODE_TO_CROP.items():
-                if crop in INDIA_MSP_2026_27:
-                    msp_prices[code] = INDIA_MSP_2026_27[crop] * 10 / USD_TO_INR
-        
-        # MSP procurement months for India
-        msp_procurement_months = {
-            15: [4, 5, 6],    # Wheat (Rabi): Apr-Jun
-            27: [10, 11, 12], # Rice (Kharif): Oct-Dec
-            56: [10, 11, 12], # Maize (Kharif): Oct-Dec
-            236: [10, 11, 12], # Soybeans (Kharif): Oct-Dec
-        }
-        
-        crop_code = self._get_crop_code(self.market_context.crop)
-        msp_price = msp_prices.get(crop_code) if is_india else None
-        msp_months = msp_procurement_months.get(crop_code, []) if is_india else []
         
         # Extract annual prices
         years = [p.year for p in self.price_history]
@@ -431,10 +334,6 @@ class MarketAgent(BaseAgent):
             # Apply seasonal pattern
             seasonal_mult = self.seasonal_patterns.get(month, 1.0)
             forecast_price = trend_price * seasonal_mult
-            
-            # Apply the configured MSP reference in the modeled procurement window
-            if msp_price is not None and month in msp_months:
-                forecast_price = max(forecast_price, msp_price)
             
             # Add confidence interval (wider for further months)
             uncertainty = 0.05 * (1 + i / 12)
@@ -490,20 +389,6 @@ class MarketAgent(BaseAgent):
         if not forecast:
             return []
         
-        from .models import Country
-        is_india = self.market_context.country == Country.INDIA
-        
-        # MSP procurement months for India (when government buys at MSP)
-        msp_procurement_months = {
-            15: [4, 5, 6],    # Wheat (Rabi): Apr-Jun
-            27: [10, 11, 12], # Rice (Kharif): Oct-Dec
-            56: [10, 11, 12], # Maize (Kharif): Oct-Dec
-            236: [10, 11, 12], # Soybeans (Kharif): Oct-Dec
-        }
-        
-        crop_code = self._get_crop_code(self.market_context.crop)
-        msp_months = msp_procurement_months.get(crop_code, []) if is_india else []
-        
         # Find local maxima in forecast
         windows = []
         for i, f in enumerate(forecast):
@@ -537,22 +422,6 @@ class MarketAgent(BaseAgent):
                         "price_usd_per_tonne": f["price_usd_per_tonne"],
                         "confidence": 0.7,
                         "reason": "Seasonal price strength (off-harvest period)"
-                    })
-                    break
-        
-        # Add MSP procurement windows for India (high priority)
-        for month in msp_months:
-            for f in forecast:
-                if f["month"] == month:
-                    # Use max of MSP and forecast price for MSP months (MSP is floor price)
-                    msp_price = self._get_base_price_for_country(crop_code, 100)  # India
-                    effective_price = max(msp_price, f["price_usd_per_tonne"])
-                    windows.append({
-                        "month": month,
-                        "year": f["year"],
-                        "price_usd_per_tonne": effective_price,  # MSP is floor price
-                        "confidence": 0.95,  # High confidence for MSP window
-                        "reason": "MSP procurement window (government price support)"
                     })
                     break
         
@@ -591,27 +460,12 @@ class MarketAgent(BaseAgent):
 
     def _evaluate_market_proposal(self, proposal: Dict[str, Any]) -> Dict[str, Any]:
         """Evaluate a sell proposal from market perspective."""
-        from .models import Country
-        is_india = self.market_context.country == Country.INDIA
-        
-        # MSP procurement months for India
-        msp_procurement_months = {
-            15: [4, 5, 6],    # Wheat (Rabi): Apr-Jun
-            27: [10, 11, 12], # Rice (Kharif): Oct-Dec
-            56: [10, 11, 12], # Maize (Kharif): Oct-Dec
-            236: [10, 11, 12], # Soybeans (Kharif): Oct-Dec
-        }
-        
         sell_month = proposal.get("sell_month", 1)
         price = proposal.get("price_usd_per_tonne", 0)
         market = proposal.get("market", "domestic")
         
-        crop_code = self._get_crop_code(self.market_context.crop)
-        msp_months = msp_procurement_months.get(crop_code, []) if is_india else []
-        is_msp_month = sell_month in msp_months
-        
         # Get forecasted price for that month
-        forecast_price = self._estimate_price_at_month(sell_month)
+        forecast_price = price if proposal.get("procurement") else self._estimate_price_at_month(sell_month)
         
         # Score based on how close proposal price is to forecast
         if forecast_price > 0:
@@ -634,19 +488,14 @@ class MarketAgent(BaseAgent):
         elif seasonal_mult < 0.98:
             score -= 0.1
         
-        # Bonus for MSP procurement months (guaranteed government procurement reduces risk)
-        if is_msp_month:
-            score += 0.15  # Significant bonus for guaranteed government procurement
-        
         reasoning = [
             f"Forecasted price for month {sell_month}: ${forecast_price:.2f}/tonne",
             f"Proposed price: ${price:.2f}/tonne (ratio: {price/forecast_price:.2f})" if forecast_price > 0 else "No forecast available",
             f"Seasonal factor: {seasonal_mult:.2f}"
         ]
         
-        if is_msp_month:
-            reasoning.append(f"MSP procurement month: guaranteed government purchase at MSP")
-        
+        if proposal.get("procurement"):
+            reasoning = ["Conditional procurement reference rate; delivery, acceptance and payment are not guaranteed."]
         counter_terms = None
         if score < 0.6:
             # Suggest better month
