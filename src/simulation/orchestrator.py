@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import Dict, Any, List, Optional
 from dataclasses import dataclass, asdict
+from datetime import date, timedelta
 import json
 import logging
 from math import isfinite
@@ -17,7 +18,7 @@ from ..agents.market import MarketAgent
 from ..agents.logistics import LogisticsAgent
 from ..agents.models import (
     CropType, Country, MarketRegion, SellRecommendation, 
-    LogisticsCost, AgentMessage
+    LogisticsCost, AgentMessage, INDIA_MSP_2026_27, MSP_SEASON, USD_TO_INR
 )
 from ..data.faostat_loader import FAOSTATLoader
 from .planning import RISK_WEIGHTS, optimize_two_sales, simulate_price_risk
@@ -28,6 +29,8 @@ if TYPE_CHECKING:
     from ..data.road_routes import RoadRoute
 
 logger = logging.getLogger(__name__)
+PROCUREMENT_MONTHS = {CropType.WHEAT: (4, 5, 6), CropType.RICE: (10, 11, 12),
+                      CropType.MAIZE: (10, 11, 12), CropType.SOYBEANS: (10, 11, 12)}
 
 
 @dataclass
@@ -43,8 +46,15 @@ class SimulationConfig:
     cash_deadline: Optional[tuple[int, int]] = None
     minimum_cash_usd: float = 0.0
     road_route: Optional[RoadRoute] = None
+    procurement_eligible: bool = False
 
     def __post_init__(self):
+        if type(self.production_year) is not int:
+            raise ValueError("Harvest year must be an integer.")
+        if type(self.farm_size_ha) not in (int, float) or not isfinite(self.farm_size_ha) or self.farm_size_ha <= 0:
+            raise ValueError("Area must be greater than zero.")
+        if type(self.procurement_eligible) is not bool:
+            raise ValueError("Procurement eligibility must be explicitly confirmed or left off.")
         cost = self.production_cost_usd
         if cost is not None and (type(cost) not in (float, int) or not isfinite(cost) or cost < 0):
             raise ValueError("Production cost must be a finite, nonnegative total in USD.")
@@ -173,9 +183,31 @@ class CropSellSimulation:
                                                self.config.risk_tolerance)
                     candidates.append({"proposal": proposal, "cost": cost, "risk": risk,
                                        "net": price - cost["total_cost_usd_per_tonne"]})
+                    if rate := self._procurement_rate(proposal, cost):
+                        msp_usd = rate * 10 / USD_TO_INR
+                        msp_proposal = {**proposal, "price_usd_per_tonne": msp_usd, "procurement": True}
+                        # Keep illustrative forecast spread; a policy rate does not eliminate execution risk.
+                        msp_risk = simulate_price_risk(msp_usd, cost["total_cost_usd_per_tonne"],
+                                                       forecast.get("lower_bound", float('nan')),
+                                                       forecast.get("upper_bound", float('nan')),
+                                                       self.config.risk_tolerance)
+                        candidates.append({"proposal": msp_proposal, "cost": cost, "risk": msp_risk,
+                                           "net": msp_usd - cost["total_cost_usd_per_tonne"]})
         self._rejected_candidates = rejected
         return sorted(candidates, key=lambda c: (-c["risk"]["utility_usd_per_tonne"], c["proposal"]["storage_months"],
                        c["proposal"]["year"], c["proposal"]["sell_month"], c["proposal"]["market"]))
+
+    def _procurement_rate(self, proposal, cost):
+        if (not self.config.procurement_eligible or self.config.country != Country.INDIA
+                or proposal["market"] != MarketRegion.DOMESTIC.value
+                or self.config.production_year != int(MSP_SEASON.split('-')[0])):
+            return 0.0
+        months = PROCUREMENT_MONTHS.get(self.config.crop, ())
+        dispatch = date(proposal["year"], proposal["sell_month"], 1)
+        delivery = dispatch + timedelta(days=cost["transit_time_days"])
+        if delivery.year != self.config.production_year or delivery.month not in months:
+            return 0.0
+        return INDIA_MSP_2026_27.get(self.config.crop, 0.0)
 
     def _run_negotiation(self):
         """Audit up to three ranked proposals without changing their inputs."""
@@ -282,6 +314,7 @@ class CropSellSimulation:
                                  "price_usd": price, "price_inr": price * usd_to_inr,
                                  "net_price_usd": net, "net_price_inr": net * usd_to_inr,
                                  "logistics_cost_usd": cost, "logistics_cost_inr": cost * usd_to_inr,
+                                 "procurement": plan.get("procurement", False),
                                  "reason": "Next-highest risk-adjusted score"})
 
         # Negotiation rounds for UI
@@ -290,13 +323,8 @@ class CropSellSimulation:
             for round_data in self._negotiation_history:
                 negotiation_rounds.append(round_data)
         
-        # India-specific MSP from the shared 2026-27 official table
-        from ..agents.models import INDIA_MSP_2026_27
-        msp_price = 0.0
-        msp_months = []
-        if self.config.country == Country.INDIA:
-            msp_price = INDIA_MSP_2026_27.get(self.config.crop, 0.0)
-            msp_months = [4, 5, 6] if self.config.crop == CropType.WHEAT else [10, 11, 12]
+        msp_price = INDIA_MSP_2026_27[self.config.crop] if final_proposal.get("procurement") else 0.0
+        msp_months = list(PROCUREMENT_MONTHS[self.config.crop]) if msp_price else []
         
         # Price forecast and optimal windows for UI
         price_forecast = self.market_result.get("price_forecast", [])
@@ -360,7 +388,9 @@ class CropSellSimulation:
             rejected_candidates=self._rejected_candidates,
             price_risk=self._ranked_candidates[0]["risk"],
             route_basis=self._route_basis(market),
-            price_basis=f"Shared origin-country forecast across destinations ({self.market_result['price_source']}); not destination quotes.",
+            price_basis=(f"Conditional India MSP procurement ({MSP_SEASON}); acceptance and payment are not guaranteed."
+                         if msp_price else
+                         f"Shared origin-country forecast across destinations ({self.market_result['price_source']}); not destination quotes."),
         )
         
         return recommendation
@@ -428,7 +458,8 @@ def run_simulation(crop: str, country: str, year: int = 2026,
                    production_cost_usd: Optional[float] = None,
                    cash_deadline: Optional[tuple[int, int]] = None,
                    minimum_cash_usd: float = 0.0,
-                   road_route: Optional[RoadRoute] = None) -> SellRecommendation:
+                   road_route: Optional[RoadRoute] = None,
+                   procurement_eligible: bool = False) -> SellRecommendation:
     """Convenience function to run a simulation.
     
     Args:
@@ -443,8 +474,8 @@ def run_simulation(crop: str, country: str, year: int = 2026,
         cash_deadline: Optional (year, month) to compare a two-tranche sale
         minimum_cash_usd: Modeled cash required by the deadline, in USD
         road_route: Optional saved domestic road profile; applies to trucks only
+        procurement_eligible: User confirmed eligibility for the matching India procurement program
     """
-    loader = FAOSTATLoader(data_dir)
     config = SimulationConfig(
         crop=CropType(crop),
         country=Country(country),
@@ -455,6 +486,7 @@ def run_simulation(crop: str, country: str, year: int = 2026,
         cash_deadline=cash_deadline,
         minimum_cash_usd=minimum_cash_usd,
         road_route=road_route,
+        procurement_eligible=procurement_eligible,
     )
-    sim = CropSellSimulation(loader, config, llm_config)
+    sim = CropSellSimulation(FAOSTATLoader(data_dir), config, llm_config)
     return sim.run()
